@@ -1,0 +1,973 @@
+<!DOCTYPE html>
+<html lang="ru">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport"
+    content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#08070b">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title>Коллаж — 3D Призмы</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link
+    href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=Manrope:wght@400;500&display=swap"
+    rel="stylesheet">
+  <style>
+    :root {
+      --bg: #08070b;
+      --ink: #efebf5;
+      --muted: rgba(239, 235, 245, 0.52);
+      --glow: #3d1f6d;
+      --w: clamp(114px, min(48vw, 29.5dvh), 232px);
+      --h: calc(var(--w) * 1.45);
+      /* Total slab thickness and 45-degree chamfer inset */
+      --d: clamp(14px, 4.4vw, 19px);
+      --c: clamp(4px, 1.3vw, 9.5px);
+      --cs: calc(var(--c) * 1.4142136 + 0.7px);
+      --wall-d: calc(var(--d) - var(--c) * 2 + 1px);
+      /* Pushed outward beyond closed apothem (0.2887 * w) so clear gaps sit between slabs */
+      --r: calc(var(--w) * 0.378);
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html,
+    body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: 'Manrope', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      overscroll-behavior: none;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    .app {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding:
+        calc(env(safe-area-inset-top, 0px) + 22px) 24px calc(env(safe-area-inset-bottom, 0px) + 22px);
+      overflow: hidden;
+      touch-action: none;
+      cursor: pointer;
+    }
+
+    .ambient {
+      position: absolute;
+      inset: -20%;
+      pointer-events: none;
+      background:
+        radial-gradient(circle at 50% 48%, var(--glow) 0%, rgba(8, 7, 11, 0) 60%),
+        radial-gradient(circle at 50% 100%, rgba(255, 255, 255, 0.03) 0%, transparent 50%);
+      opacity: 0.76;
+      transition: background 0.75s ease;
+      z-index: 0;
+    }
+
+    .grain {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      opacity: 0.04;
+      z-index: 1;
+      background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+    }
+
+    .header {
+      position: relative;
+      z-index: 3;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      pointer-events: none;
+    }
+
+    .title-stage {
+      position: relative;
+      flex: 1;
+      height: clamp(2.7rem, 11vw, 3.6rem);
+    }
+
+    .category-title {
+      position: absolute;
+      left: 0;
+      top: 0;
+      font-family: 'Cormorant Garamond', Georgia, 'Times New Roman', serif;
+      font-weight: 600;
+      font-size: clamp(2.15rem, 9.2vw, 3rem);
+      line-height: 1.12;
+      letter-spacing: 0.01em;
+      color: var(--ink);
+      white-space: nowrap;
+      will-change: transform, opacity;
+    }
+
+    .counter {
+      display: flex;
+      align-items: baseline;
+      gap: 4px;
+      font-size: 0.9rem;
+      font-weight: 500;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+
+    .counter-stage {
+      position: relative;
+      display: inline-block;
+      width: 1.25em;
+      height: 1.25em;
+      text-align: right;
+    }
+
+    .counter-num {
+      position: absolute;
+      right: 0;
+      top: 0;
+      color: var(--ink);
+      will-change: transform, opacity;
+    }
+
+    .stage {
+      position: absolute;
+      inset: 0;
+      z-index: 2;
+      perspective: 980px;
+      perspective-origin: 50% 42%;
+      pointer-events: none;
+    }
+
+    .prism-flight {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      width: var(--w);
+      height: var(--h);
+      margin-left: calc(var(--w) * -0.5);
+      margin-top: calc(var(--h) * -0.5);
+      transform-style: preserve-3d;
+      -webkit-transform-style: preserve-3d;
+    }
+
+    .floor-shadow {
+      position: absolute;
+      left: calc(50% - var(--w) * 0.8);
+      top: calc(50% - var(--w) * 0.8);
+      width: calc(var(--w) * 1.6);
+      height: calc(var(--w) * 1.6);
+      border-radius: 50%;
+      background: radial-gradient(circle, rgba(0, 0, 0, 0.74) 0%, rgba(0, 0, 0, 0) 68%);
+      transform: translateY(calc(var(--h) * 0.68)) rotateX(90deg);
+      pointer-events: none;
+    }
+
+    .prism-tilt {
+      position: absolute;
+      inset: 0;
+      transform-style: preserve-3d;
+      -webkit-transform-style: preserve-3d;
+      transform: rotateX(-15.5deg) rotateZ(4.5deg);
+    }
+
+    .prism-spin {
+      position: absolute;
+      inset: 0;
+      transform-style: preserve-3d;
+      -webkit-transform-style: preserve-3d;
+    }
+
+    /* Each of the 3 separated prism faces is a 14-facet chamfered 3D monolith */
+    .slab {
+      position: absolute;
+      inset: 0;
+      transform-style: preserve-3d;
+      -webkit-transform-style: preserve-3d;
+    }
+
+    .slab-0 {
+      transform: rotateY(0deg) translateZ(var(--r));
+    }
+
+    .slab-1 {
+      transform: rotateY(120deg) translateZ(var(--r));
+    }
+
+    .slab-2 {
+      transform: rotateY(240deg) translateZ(var(--r));
+    }
+
+    .slab-rear {
+      position: absolute;
+      inset: 0;
+      transform-style: preserve-3d;
+      -webkit-transform-style: preserve-3d;
+      transform: rotateY(180deg);
+    }
+
+    .slab-face {
+      position: absolute;
+      backface-visibility: hidden;
+      -webkit-backface-visibility: hidden;
+    }
+
+    /* Front photo plane inset inside the 45-degree chamfer bezel */
+    .slab-front {
+      inset: var(--c);
+      background: #14111b;
+      overflow: hidden;
+      transform: translateZ(calc(var(--d) * 0.5));
+    }
+
+    .slab-front img {
+      display: block;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      object-position: 50% 42%;
+      pointer-events: none;
+      -webkit-user-drag: none;
+    }
+
+    .face-shade {
+      position: absolute;
+      inset: 0;
+      background: #050408;
+      opacity: 0.14;
+      pointer-events: none;
+    }
+
+    .face-sheen {
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(112deg,
+          rgba(255, 255, 255, 0) 18%,
+          rgba(255, 255, 255, 0.22) 48%,
+          rgba(255, 255, 255, 0) 78%);
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .face-rim {
+      position: absolute;
+      inset: 0;
+      box-shadow:
+        inset 0 0 0 1px rgba(255, 255, 255, 0.28),
+        inset 0 1px 0 rgba(255, 255, 255, 0.22),
+        inset 0 -1px 0 rgba(0, 0, 0, 0.55);
+      pointer-events: none;
+    }
+
+    /* Backplate (inside .slab-rear, so translateZ(+d/2) places it at -d/2) */
+    .slab-back {
+      inset: var(--c);
+      background: linear-gradient(145deg, #221e2e 0%, #110e18 100%);
+      box-shadow:
+        inset 0 0 0 1px rgba(255, 255, 255, 0.16),
+        inset 0 0 22px rgba(0, 0, 0, 0.55);
+      transform: translateZ(calc(var(--d) * 0.5));
+    }
+
+    /* 45-degree mitered chamfer facets around front & back faces */
+    .chamfer-top {
+      left: 0;
+      top: 0;
+      width: 100%;
+      height: var(--cs);
+      transform-origin: 50% 0%;
+      transform: translateZ(calc(var(--d) * 0.5 - var(--c))) rotateX(45deg);
+      clip-path: polygon(0 0, 100% 0, calc(100% - var(--c)) 100%, var(--c) 100%);
+      background: linear-gradient(90deg, #645a7e 0%, #8a7fa6 50%, #5a5172 100%);
+    }
+
+    .chamfer-bottom {
+      left: 0;
+      bottom: 0;
+      width: 100%;
+      height: var(--cs);
+      transform-origin: 50% 100%;
+      transform: translateZ(calc(var(--d) * 0.5 - var(--c))) rotateX(-45deg);
+      clip-path: polygon(var(--c) 0, calc(100% - var(--c)) 0, 100% 100%, 0 100%);
+      background: linear-gradient(90deg, #231f30 0%, #2f2a3f 50%, #1c1927 100%);
+    }
+
+    .chamfer-left {
+      left: 0;
+      top: 0;
+      width: var(--cs);
+      height: 100%;
+      transform-origin: 0% 50%;
+      transform: translateZ(calc(var(--d) * 0.5 - var(--c))) rotateY(-45deg);
+      clip-path: polygon(0 0, 100% var(--c), 100% calc(100% - var(--c)), 0 100%);
+      background: linear-gradient(180deg, #6b6186 0%, #3e3752 55%, #242031 100%);
+    }
+
+    .chamfer-right {
+      right: 0;
+      top: 0;
+      width: var(--cs);
+      height: 100%;
+      transform-origin: 100% 50%;
+      transform: translateZ(calc(var(--d) * 0.5 - var(--c))) rotateY(45deg);
+      clip-path: polygon(0 var(--c), 100% 0, 100% 100%, 0 calc(100% - var(--c)));
+      background: linear-gradient(180deg, #595070 0%, #332d45 55%, #1f1b2b 100%);
+    }
+
+    /* Rear chamfers are slightly darker so inner shadows read naturally */
+    .slab-rear .chamfer-top {
+      background: linear-gradient(90deg, #3f3952 0%, #524a69 50%, #383349 100%);
+    }
+
+    .slab-rear .chamfer-left,
+    .slab-rear .chamfer-right {
+      background: linear-gradient(180deg, #3b354d 0%, #252033 60%, #171420 100%);
+    }
+
+    .chamfer-glint {
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(180deg, rgba(255, 255, 255, 0.45) 0%, rgba(255, 255, 255, 0.12) 65%, rgba(255, 255, 255, 0) 100%);
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    /* Center thickness walls between front and back chamfers */
+    .slab-left,
+    .slab-right {
+      top: 0;
+      height: 100%;
+      width: var(--wall-d);
+      left: calc(50% - var(--wall-d) * 0.5);
+      background: linear-gradient(180deg, #3c364e 0%, #242031 54%, #16131f 100%);
+      box-shadow:
+        inset 1px 0 0 rgba(255, 255, 255, 0.18),
+        inset -1px 0 0 rgba(255, 255, 255, 0.18);
+    }
+
+    .slab-left {
+      transform: rotateY(-90deg) translateZ(calc(var(--w) * 0.5));
+    }
+
+    .slab-right {
+      transform: rotateY(90deg) translateZ(calc(var(--w) * 0.5));
+    }
+
+    .slab-top,
+    .slab-bottom {
+      left: 0;
+      width: 100%;
+      height: var(--wall-d);
+      top: calc(50% - var(--wall-d) * 0.5);
+    }
+
+    .slab-top {
+      background: linear-gradient(90deg, #4b4360 0%, #5e5578 50%, #433c57 100%);
+      box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.24),
+        inset 0 -1px 0 rgba(255, 255, 255, 0.24);
+      transform: rotateX(90deg) translateZ(calc(var(--h) * 0.5));
+    }
+
+    .slab-bottom {
+      background: #13101b;
+      transform: rotateX(-90deg) translateZ(calc(var(--h) * 0.5));
+    }
+
+    .footer {
+      position: relative;
+      z-index: 3;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 14px;
+    }
+
+    .hint {
+      font-size: 0.82rem;
+      color: var(--muted);
+      letter-spacing: 0.01em;
+      text-align: center;
+      transition: opacity 0.5s ease;
+      pointer-events: none;
+    }
+
+    .hint.is-quiet {
+      opacity: 0.34;
+    }
+
+    .progress {
+      width: 100%;
+      max-width: 340px;
+      display: grid;
+      grid-template-columns: repeat(9, 1fr);
+      gap: 6px;
+      padding: 6px 0;
+    }
+
+    .seg {
+      appearance: none;
+      border: 0;
+      background: transparent;
+      padding: 8px 0;
+      cursor: pointer;
+    }
+
+    .seg-bar {
+      display: block;
+      width: 100%;
+      height: 2.5px;
+      border-radius: 999px;
+      background: rgba(239, 235, 245, 0.18);
+      transition: background-color 0.35s ease, transform 0.35s ease;
+    }
+
+    .seg.is-active .seg-bar {
+      background: var(--ink);
+      transform: scaleY(1.35);
+    }
+
+    @media (min-width: 768px) {
+      .app {
+        padding: 36px 48px 32px;
+      }
+
+      .header,
+      .footer {
+        width: 100%;
+        max-width: 520px;
+        margin-inline: auto;
+      }
+    }
+  </style>
+</head>
+
+<body>
+  <main class="app" id="app" aria-label="3D слайд-шоу призм">
+    <div class="ambient" id="ambient"></div>
+    <div class="grain"></div>
+
+    <header class="header">
+      <div class="title-stage" id="titleStage" aria-live="polite"></div>
+      <div class="counter">
+        <span class="counter-stage" id="counterStage"></span>
+        <span>/ 9</span>
+      </div>
+    </header>
+
+    <section class="stage" id="stage"></section>
+
+    <footer class="footer">
+      <p class="hint" id="hint">Можно свайпать влево и вправо</p>
+      <nav class="progress" id="progress" aria-label="Категории"></nav>
+    </footer>
+  </main>
+
+  <script>
+    const SLIDES = [
+      { title: 'Цвет', glow: '#3d1f6d', files: ['Цвет_1.jpg', 'Цвет_2.jpg', 'Цвет_3.jpg'] },
+      { title: 'Место', glow: '#4d2b3c', files: ['Место_1.jpg', 'Место_2.jpg', 'Место_3.jpg'] },
+      { title: 'Еда', glow: '#4c2c1e', files: ['Еда_1.jpg', 'Еда_2.jpg', 'Еда_3.jpg'] },
+      { title: 'Вещь', glow: '#30323d', files: ['Вещь_1.jpg', 'Вещь_2.jpg', 'Вещь_3.jpg'] },
+      { title: 'Напиток', glow: '#2c303a', files: ['Напиток_1.jpg', 'Напиток_2.jpg', 'Напиток_3.jpg'] },
+      { title: 'Хобби', glow: '#4b3523', files: ['Хобби_1.jpg', 'Хобби_2.jpg', 'Хобби_3.jpg'] },
+      { title: 'Животное', glow: '#2d2d36', files: ['Котенок_1.jpg', 'Котенок_2.jpg', 'Котенок_3.jpg'] },
+      { title: 'Цветы', glow: '#5e1318', files: ['Букет_1.jpg', 'Букет_2.jpg', 'Букет_3.jpg'] },
+      { title: 'Персонаж', glow: '#54211a', files: ['Персонаж_1.jpg', 'Персонаж_2.jpg', 'Персонаж_3.jpg'] }
+    ];
+
+    const BASE_SPIN_SPEED = -26; // deg per second (rotates faces 1 -> 2 -> 3)
+    const ENTER_DURATION = 0.74; // seconds
+    const EXIT_DURATION = 0.64;  // seconds
+    const DEG_TO_RAD = Math.PI / 180;
+
+    const appEl = document.getElementById('app');
+    const stageEl = document.getElementById('stage');
+    const titleStageEl = document.getElementById('titleStage');
+    const counterStageEl = document.getElementById('counterStage');
+    const hintEl = document.getElementById('hint');
+    const progressEl = document.getElementById('progress');
+
+    let currentIndex = 0;
+    let activePrism = null;
+    let activeTitle = null;
+    let activeCounter = null;
+    let activeDirection = 0; // 0 = idle, 1 = forward, -1 = backward
+    const livePrisms = new Set();
+    const liveLabels = new Set();
+
+    function flightSpanPx() {
+      const vw = window.innerWidth || 390;
+      return Math.max(vw * 1.18, 460);
+    }
+
+    function easeOutQuart(t) {
+      return 1 - Math.pow(1 - t, 4);
+    }
+
+    function easeInCubic(t) {
+      return t * t * (0.35 + 0.65 * t);
+    }
+
+    function lerp(a, b, t) {
+      return a + (b - a) * t;
+    }
+
+    function preloadSlide(index) {
+      const slide = SLIDES[(index + SLIDES.length) % SLIDES.length];
+      for (const file of slide.files) {
+        const img = new Image();
+        img.src = encodeURI(file);
+        if (img.decode) img.decode().catch(() => { });
+      }
+    }
+
+    function makeWall(cls) {
+      const el = document.createElement('div');
+      el.className = `slab-face ${cls}`;
+      return el;
+    }
+
+    function buildPrism(slideIndex, initialPose) {
+      const slide = SLIDES[slideIndex];
+
+      const flightEl = document.createElement('div');
+      flightEl.className = 'prism-flight';
+
+      const shadowEl = document.createElement('div');
+      shadowEl.className = 'floor-shadow';
+
+      const tiltEl = document.createElement('div');
+      tiltEl.className = 'prism-tilt';
+
+      const spinEl = document.createElement('div');
+      spinEl.className = 'prism-spin';
+
+      const faces = slide.files.map((file, i) => {
+        const slabEl = document.createElement('div');
+        slabEl.className = `slab slab-${i}`;
+
+        const frontEl = makeWall('slab-front');
+
+        const img = document.createElement('img');
+        img.src = encodeURI(file);
+        img.alt = `${slide.title} ${i + 1}`;
+        img.onerror = () => {
+          const bare = encodeURI(file.replace(/\.jpg$/i, ''));
+          if (img.dataset.retried !== '1') {
+            img.dataset.retried = '1';
+            img.src = bare;
+          }
+        };
+
+        const shadeEl = document.createElement('div');
+        shadeEl.className = 'face-shade';
+
+        const sheenEl = document.createElement('div');
+        sheenEl.className = 'face-sheen';
+
+        const rimEl = document.createElement('div');
+        rimEl.className = 'face-rim';
+
+        frontEl.append(img, shadeEl, sheenEl, rimEl);
+
+        const chamferFL = makeWall('chamfer-left');
+        const glintL = document.createElement('div');
+        glintL.className = 'chamfer-glint';
+        chamferFL.appendChild(glintL);
+
+        const chamferFR = makeWall('chamfer-right');
+        const glintR = document.createElement('div');
+        glintR.className = 'chamfer-glint';
+        chamferFR.appendChild(glintR);
+
+        const rearEl = document.createElement('div');
+        rearEl.className = 'slab-rear';
+        rearEl.append(
+          makeWall('slab-back'),
+          makeWall('chamfer-top'),
+          makeWall('chamfer-bottom'),
+          makeWall('chamfer-left'),
+          makeWall('chamfer-right')
+        );
+
+        slabEl.append(
+          frontEl,
+          makeWall('chamfer-top'),
+          makeWall('chamfer-bottom'),
+          chamferFL,
+          chamferFR,
+          makeWall('slab-left'),
+          makeWall('slab-right'),
+          makeWall('slab-top'),
+          makeWall('slab-bottom'),
+          rearEl
+        );
+
+        spinEl.appendChild(slabEl);
+        return { baseDeg: i * 120, shadeEl, sheenEl, glintL, glintR };
+      });
+
+      tiltEl.appendChild(spinEl);
+      flightEl.append(shadowEl, tiltEl);
+      stageEl.appendChild(flightEl);
+
+      const prismObj = {
+        flightEl,
+        spinEl,
+        faces,
+        angle: 44,
+        extraVelocity: 0,
+        x: initialPose.x,
+        y: initialPose.y,
+        z: initialPose.z,
+        roll: initialPose.roll,
+        startX: initialPose.x,
+        startY: initialPose.y,
+        startZ: initialPose.z,
+        startRoll: initialPose.roll,
+        targetX: initialPose.x,
+        targetY: initialPose.y,
+        targetZ: initialPose.z,
+        targetRoll: initialPose.roll,
+        mode: 'idle',
+        animElapsed: 0,
+        animDuration: ENTER_DURATION
+      };
+
+      updatePrismTransform(prismObj);
+      livePrisms.add(prismObj);
+      return prismObj;
+    }
+
+    function updatePrismTransform(prism) {
+      prism.flightEl.style.transform =
+        `translate3d(${prism.x.toFixed(1)}px, ${prism.y.toFixed(1)}px, ${prism.z.toFixed(1)}px) rotateZ(${prism.roll.toFixed(2)}deg)`;
+      prism.spinEl.style.transform = `rotateY(${prism.angle.toFixed(2)}deg)`;
+
+      for (const face of prism.faces) {
+        const worldDeg = prism.angle + face.baseDeg;
+        const lightCos = Math.cos((worldDeg + 24) * DEG_TO_RAD);
+        const shade = Math.max(0, Math.min(0.56, (1 - lightCos) * 0.32));
+        const sheenCos = Math.cos((worldDeg - 18) * DEG_TO_RAD);
+        const sheen = sheenCos > 0.82 ? ((sheenCos - 0.82) / 0.18) * 0.72 : 0;
+
+        // Specular catch-light on the 45-degree side chamfers as they sweep past the key light
+        const leftChamferCos = Math.cos((worldDeg - 45 + 24) * DEG_TO_RAD);
+        const rightChamferCos = Math.cos((worldDeg + 45 + 24) * DEG_TO_RAD);
+        const glintL = leftChamferCos > 0.7 ? ((leftChamferCos - 0.7) / 0.3) * 0.85 : 0;
+        const glintR = rightChamferCos > 0.7 ? ((rightChamferCos - 0.7) / 0.3) * 0.85 : 0;
+
+        face.shadeEl.style.opacity = shade.toFixed(3);
+        face.sheenEl.style.opacity = sheen.toFixed(3);
+        face.glintL.style.opacity = glintL.toFixed(3);
+        face.glintR.style.opacity = glintR.toFixed(3);
+      }
+    }
+
+    function spawnLabel(container, tagName, cls, text, pose) {
+      const el = document.createElement(tagName);
+      el.className = cls;
+      el.textContent = text;
+      container.appendChild(el);
+      const item = {
+        el,
+        x: pose.x,
+        y: pose.y,
+        opacity: pose.opacity,
+        startX: pose.x,
+        startY: pose.y,
+        startOpacity: pose.opacity,
+        targetX: pose.x,
+        targetY: pose.y,
+        targetOpacity: pose.opacity,
+        mode: 'idle',
+        elapsed: 0,
+        duration: 0.52
+      };
+      applyLabelTransform(item);
+      liveLabels.add(item);
+      return item;
+    }
+
+    function applyLabelTransform(item) {
+      item.el.style.transform = `translate3d(${item.x.toFixed(1)}px, ${item.y.toFixed(1)}px, 0)`;
+      item.el.style.opacity = item.opacity.toFixed(3);
+    }
+
+    function syncChrome(index, animate, dir = 1) {
+      const slide = SLIDES[index];
+      document.documentElement.style.setProperty('--glow', slide.glow);
+
+      const segs = progressEl.children;
+      for (let i = 0; i < segs.length; i++) {
+        segs[i].classList.toggle('is-active', i === index);
+      }
+
+      if (!animate) {
+        activeTitle = spawnLabel(titleStageEl, 'h1', 'category-title', slide.title, { x: 0, y: 0, opacity: 1 });
+        activeCounter = spawnLabel(counterStageEl, 'span', 'counter-num', String(index + 1), { x: 0, y: 0, opacity: 1 });
+        return;
+      }
+
+      if (activeTitle) {
+        activeTitle.mode = 'exiting';
+        activeTitle.elapsed = 0;
+        activeTitle.duration = 0.38;
+        activeTitle.startX = activeTitle.x;
+        activeTitle.startY = activeTitle.y;
+        activeTitle.startOpacity = activeTitle.opacity;
+        activeTitle.targetX = -dir * 54;
+        activeTitle.targetY = -6;
+        activeTitle.targetOpacity = 0;
+      }
+
+      const nextTitle = spawnLabel(titleStageEl, 'h1', 'category-title', slide.title, {
+        x: dir * 58,
+        y: 8,
+        opacity: 0
+      });
+      nextTitle.mode = 'entering';
+      nextTitle.elapsed = 0;
+      nextTitle.duration = 0.56;
+      nextTitle.targetX = 0;
+      nextTitle.targetY = 0;
+      nextTitle.targetOpacity = 1;
+      activeTitle = nextTitle;
+
+      if (activeCounter) {
+        activeCounter.mode = 'exiting';
+        activeCounter.elapsed = 0;
+        activeCounter.duration = 0.34;
+        activeCounter.startX = 0;
+        activeCounter.startY = activeCounter.y;
+        activeCounter.startOpacity = activeCounter.opacity;
+        activeCounter.targetX = 0;
+        activeCounter.targetY = -dir * 16;
+        activeCounter.targetOpacity = 0;
+      }
+
+      const nextCounter = spawnLabel(counterStageEl, 'span', 'counter-num', String(index + 1), {
+        x: 0,
+        y: dir * 16,
+        opacity: 0
+      });
+      nextCounter.mode = 'entering';
+      nextCounter.elapsed = 0;
+      nextCounter.duration = 0.48;
+      nextCounter.targetX = 0;
+      nextCounter.targetY = 0;
+      nextCounter.targetOpacity = 1;
+      activeCounter = nextCounter;
+    }
+
+    function goToSlide(targetIndex, direction = 1) {
+      const dir = direction >= 0 ? 1 : -1;
+      if (activeDirection !== 0 && dir !== activeDirection) return;
+
+      const nextIndex = (targetIndex + SLIDES.length) % SLIDES.length;
+      if (nextIndex === currentIndex && activePrism) return;
+
+      activeDirection = dir;
+      hintEl.classList.add('is-quiet');
+      const span = flightSpanPx();
+
+      const outgoing = activePrism;
+      if (outgoing) {
+        outgoing.mode = 'exiting';
+        outgoing.animElapsed = 0;
+        outgoing.animDuration = EXIT_DURATION;
+        outgoing.startX = outgoing.x;
+        outgoing.startY = outgoing.y;
+        outgoing.startZ = outgoing.z;
+        outgoing.startRoll = outgoing.roll;
+        outgoing.targetX = -dir * span;
+        outgoing.targetY = 32;
+        outgoing.targetZ = -260;
+        outgoing.targetRoll = -dir * 16;
+        outgoing.extraVelocity = -dir * 135;
+      }
+
+      currentIndex = nextIndex;
+      syncChrome(currentIndex, true, dir);
+      preloadSlide(currentIndex + 1);
+      preloadSlide(currentIndex - 1);
+
+      const incoming = buildPrism(currentIndex, {
+        x: dir * span,
+        y: -26,
+        z: -260,
+        roll: dir * 15
+      });
+      incoming.mode = 'entering';
+      incoming.animElapsed = 0;
+      incoming.animDuration = ENTER_DURATION;
+      incoming.targetX = 0;
+      incoming.targetY = 8;
+      incoming.targetZ = 0;
+      incoming.targetRoll = 0;
+      incoming.extraVelocity = -dir * 68;
+      updatePrismTransform(incoming);
+
+      activePrism = incoming;
+    }
+
+    SLIDES.forEach((slide, idx) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'seg';
+      btn.setAttribute('aria-label', slide.title);
+      btn.innerHTML = '<span class="seg-bar"></span>';
+      btn.addEventListener('pointerdown', (e) => e.stopPropagation());
+      btn.addEventListener('pointerup', (e) => {
+        e.stopPropagation();
+        if (idx !== currentIndex) {
+          goToSlide(idx, idx > currentIndex ? 1 : -1);
+        }
+      });
+      progressEl.appendChild(btn);
+    });
+
+    let downX = 0;
+    let downY = 0;
+    let pointerActive = false;
+
+    appEl.addEventListener('pointerdown', (e) => {
+      if (e.button && e.button !== 0) return;
+      pointerActive = true;
+      downX = e.clientX;
+      downY = e.clientY;
+    });
+
+    appEl.addEventListener('pointerup', (e) => {
+      if (!pointerActive) return;
+      pointerActive = false;
+
+      const dx = e.clientX - downX;
+      const dy = e.clientY - downY;
+
+      if (Math.abs(dx) > 42 && Math.abs(dx) > Math.abs(dy) * 1.15) {
+        goToSlide(currentIndex + (dx < 0 ? 1 : -1), dx < 0 ? 1 : -1);
+        return;
+      }
+
+      if (Math.hypot(dx, dy) < 36) {
+        goToSlide(currentIndex + 1, 1);
+      }
+    });
+
+    appEl.addEventListener('pointercancel', () => {
+      pointerActive = false;
+    });
+
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowRight' || e.key === ' ' || e.key === 'Enter') {
+        e.preventDefault();
+        goToSlide(currentIndex + 1, 1);
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        goToSlide(currentIndex - 1, -1);
+      }
+    });
+
+    let lastTs = performance.now();
+    function tick(now) {
+      const dt = Math.min(0.05, Math.max(0, (now - lastTs) / 1000));
+      lastTs = now;
+
+      for (const prism of Array.from(livePrisms)) {
+        if (prism.mode === 'entering' || prism.mode === 'exiting') {
+          prism.animElapsed += dt;
+          const rawT = Math.min(1, prism.animElapsed / prism.animDuration);
+          const eased = prism.mode === 'entering' ? easeOutQuart(rawT) : easeInCubic(rawT);
+
+          prism.x = lerp(prism.startX, prism.targetX, eased);
+          prism.y = lerp(prism.startY, prism.targetY, eased);
+          prism.z = lerp(prism.startZ, prism.targetZ, eased);
+          prism.roll = lerp(prism.startRoll, prism.targetRoll, eased);
+
+          if (rawT >= 1) {
+            if (prism.mode === 'exiting') {
+              livePrisms.delete(prism);
+              prism.flightEl.remove();
+              continue;
+            }
+            prism.mode = 'idle';
+          }
+        }
+
+        prism.angle = (prism.angle + (BASE_SPIN_SPEED + prism.extraVelocity) * dt) % 360;
+        prism.extraVelocity *= Math.pow(0.04, dt);
+        if (Math.abs(prism.extraVelocity) < 0.1) prism.extraVelocity = 0;
+
+        updatePrismTransform(prism);
+      }
+
+      for (const item of Array.from(liveLabels)) {
+        if (item.mode === 'idle') continue;
+        item.elapsed += dt;
+        const rawT = Math.min(1, item.elapsed / item.duration);
+        const eased = item.mode === 'entering' ? easeOutQuart(rawT) : easeInCubic(rawT);
+
+        item.x = lerp(item.startX, item.targetX, eased);
+        item.y = lerp(item.startY, item.targetY, eased);
+        item.opacity = lerp(item.startOpacity, item.targetOpacity, eased);
+        applyLabelTransform(item);
+
+        if (rawT >= 1) {
+          if (item.mode === 'exiting') {
+            liveLabels.delete(item);
+            item.el.remove();
+          } else {
+            item.mode = 'idle';
+          }
+        }
+      }
+
+      if (activeDirection !== 0) {
+        let busy = false;
+        for (const p of livePrisms) {
+          if (p.mode !== 'idle') {
+            busy = true;
+            break;
+          }
+        }
+        if (!busy) activeDirection = 0;
+      }
+
+      requestAnimationFrame(tick);
+    }
+
+    preloadSlide(0);
+    preloadSlide(1);
+    syncChrome(0, false);
+    activePrism = buildPrism(0, { x: 0, y: 8, z: 0, roll: 0 });
+    requestAnimationFrame(tick);
+
+    window.addEventListener('load', () => {
+      let i = 2;
+      const warm = () => {
+        if (i >= SLIDES.length) return;
+        preloadSlide(i++);
+        setTimeout(warm, 120);
+      };
+      warm();
+    });
+  </script>
+</body>
+
+</html>
